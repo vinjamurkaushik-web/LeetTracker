@@ -1,0 +1,20 @@
+# Backend Python dependencies.
+
+# Web framework + ASGI server
+fastapi>=0.115
+uvicorn[standard]>=0.30
+
+# Database: ORM, migrations, PostgreSQL driver (psycopg 3)
+sqlalchemy>=2.0
+alembic>=1.13
+psycopg[binary]>=3.2
+
+# Typed settings loaded from environment variables / .env
+pydantic-settings>=2.4
+
+# Testing (httpx2 is required by FastAPI's TestClient and also used for HTTP calls)
+pytest>=8.0
+httpx2>=2.18
+
+# Chrome DevTools Protocol WebSocket client for authenticated local LeetCode import
+websockets>=13.0

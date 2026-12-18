@@ -1,0 +1,121 @@
+/* Mascot button and its floating launcher. */
+
+.lt-mascot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 50%;
+}
+
+.lt-mascot__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+
+.lt-mascot__status {
+  position: absolute;
+  right: 4%;
+  bottom: 6%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2px solid var(--lt-bg);
+  background: var(--lt-muted);
+}
+.lt-status--online { background: var(--lt-success); }
+.lt-status--database-down { background: var(--lt-warning); }
+.lt-status--offline,
+.lt-status--extension-reloaded { background: var(--lt-danger); }
+
+.lt-mascot:focus-visible {
+  outline: 2px solid var(--lt-accent-2);
+  outline-offset: 3px;
+}
+
+/* Floating launcher over the page */
+.lt-floating {
+  position: fixed;
+  right: 20px;
+  width: 60px;
+  height: 60px;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+.lt-floating.is-hidden {
+  opacity: 0;
+  transform: scale(0.6);
+  pointer-events: none;
+}
+
+.lt-mascot--floating {
+  width: 60px;
+  height: 60px;
+  touch-action: none;
+  filter: drop-shadow(0 6px 14px rgba(70, 60, 170, 0.45));
+  transition: filter 160ms ease, transform 160ms ease;
+}
+/* The image floats; the button itself handles hover, so the two transforms never clash. */
+.lt-mascot--floating .lt-mascot__image {
+  animation: lt-float 3.6s ease-in-out infinite;
+}
+.lt-mascot--floating:hover {
+  filter: drop-shadow(0 6px 18px rgba(110, 160, 255, 0.75));
+  transform: scale(1.08);
+}
+.lt-mascot--floating:hover .lt-mascot__image {
+  animation-play-state: paused;
+}
+.lt-floating.is-dragging .lt-mascot--floating {
+  cursor: grabbing;
+  transform: scale(1.08);
+}
+.lt-floating.is-dragging .lt-mascot__image {
+  animation: none;
+}
+
+@keyframes lt-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+.lt-floating__hint {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translate(4px, -50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--lt-border);
+  background: var(--lt-surface);
+  color: var(--lt-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.lt-floating:hover .lt-floating__hint {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+.lt-floating.is-dragging .lt-floating__hint { opacity: 0; }
+
+.lt-mascot--compact {
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.lt-mascot--compact .lt-mascot__status {
+  width: 9px;
+  height: 9px;
+  border-color: var(--lt-surface);
+}
+.lt-mascot--compact:hover { filter: drop-shadow(0 0 8px rgba(110, 160, 255, 0.6)); }

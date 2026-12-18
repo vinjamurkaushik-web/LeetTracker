@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!--
+  Local preview page for the LeetTracker dashboard (`npm run dev`).
+  The grey content below only stands in for a LeetCode page; the real product is the
+  Chrome extension in ../extension, which injects the same dashboard into leetcode.com.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LeetTracker preview</title>
+    <style>
+      /* Deliberately hostile page styles, to show they do not reach the dashboard. */
+      html { font-size: 22px; }
+      body { margin: 0; font-family: Georgia, serif; color: #333; background: #f4f4f4; line-height: 2; }
+      * { letter-spacing: 0.04em; }
+      button { background: hotpink !important; }
+      main { max-width: 760px; padding: 32px; }
+      .block { height: 120px; margin: 16px 0; background: #e2e2e2; border-radius: 8px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Stand-in page</h1>
+      <p>This represents a LeetCode page. Click the mascot in the bottom-right corner.</p>
+      <div class="block"></div>
+      <div class="block"></div>
+      <div class="block"></div>
+      <button type="button">Page button</button>
+    </main>
+    <script type="module" src="/src/dev/main.tsx"></script>
+  </body>
+</html>

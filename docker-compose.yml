@@ -1,0 +1,67 @@
+# Local services for LeetCode Tracker.
+#
+#   docker compose up -d        -> start PostgreSQL + the FastAPI backend (run this once)
+#   docker compose up -d db     -> start only PostgreSQL (run the backend yourself with uvicorn)
+#
+# Automatic start: both services use `restart: unless-stopped`, so once started they come
+# back whenever Docker Desktop starts (e.g. after a reboot). `docker compose stop` keeps them
+# stopped until the next `docker compose up -d`.
+#
+# Backend development with auto-reload:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d backend
+#
+# Values come from the .env file next to this file (copy .env.example first).
+# Both ports are bound to 127.0.0.1 so they are only reachable from this machine.
+# The Chrome extension calls the backend at http://127.0.0.1:8000 (extension/manifest.json).
+name: leetcode-tracker
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # Checked quickly while starting, then only every 30 s to keep idle CPU use negligible.
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 2s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      # Inside the Compose network the database host is the service name `db`.
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      APP_ENV: ${APP_ENV:-development}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+    # The source is mounted, so `docker compose restart backend` picks up code changes
+    # without rebuilding. No --reload here: watching a Windows folder from Docker costs
+    # constant CPU (use docker-compose.dev.yml when developing the backend).
+    volumes:
+      - ./backend:/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 3s
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

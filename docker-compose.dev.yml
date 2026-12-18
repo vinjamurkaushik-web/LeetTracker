@@ -1,0 +1,8 @@
+# Optional override for backend development: restarts uvicorn when backend code changes.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d backend
+#
+# Go back to the normal (lighter) backend with: docker compose up -d backend
+services:
+  backend:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
