@@ -48,3 +48,28 @@ def test_endpoints_are_documented(path: str, error_codes: set[str]) -> None:
     assert set(operation["responses"]) == {"200"} | error_codes
     assert operation["responses"]["200"]["content"]["application/json"]["schema"]
     assert all(parameter.get("description") for parameter in operation.get("parameters", []))
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "codes"),
+    [
+        ("get", "/api/topics", {"200", "422", "503"}),
+        ("get", "/api/preferences/topics", {"200", "503"}),
+        ("put", "/api/preferences/topics", {"200", "404", "422", "503"}),
+        ("delete", "/api/preferences/topics/{topic_id}", {"204", "404", "422", "503"}),
+        ("post", "/api/recommendations/topic", {"200", "404", "422", "503"}),
+        ("post", "/api/recommendations/top", {"200", "503"}),
+        ("post", "/api/recommendations/weakness", {"200", "409", "503"}),
+        ("get", "/api/recommendations/weakness/progress", {"200", "503"}),
+        ("get", "/api/recommendations/history", {"200", "422", "503"}),
+        ("get", "/api/recommendations/latest", {"200", "422", "503"}),
+        ("get", "/api/recommendations/{batch_id}", {"200", "404", "422", "503"}),
+        ("get", "/api/sync/status", {"200", "503"}),
+        ("post", "/api/sync/leetcode", {"200", "422", "503"}),
+    ],
+)
+def test_phase5_endpoints_are_documented(method: str, path: str, codes: set[str]) -> None:
+    operation = app.openapi()["paths"][path][method]
+    assert operation["summary"] and operation["description"]
+    assert set(operation["responses"]) == codes
+    assert all(parameter.get("description") for parameter in operation.get("parameters", []))

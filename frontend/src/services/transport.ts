@@ -25,10 +25,19 @@ export class ApiError extends Error {
   }
 }
 
-/** GET an API path such as "/progress/summary" and resolve to the parsed JSON body. */
-export type Transport = (path: string, signal?: AbortSignal) => Promise<unknown>;
+export type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
-/** Shape of the background worker's reply to an `API_GET` message. */
+export interface RequestOptions {
+  method?: HttpMethod; // default GET
+  body?: unknown; // sent as JSON
+  signal?: AbortSignal;
+}
+
+/** Request an API path such as "/progress/summary" and resolve to the parsed JSON body
+ * (null for an empty response). */
+export type Transport = (path: string, options?: RequestOptions) => Promise<unknown>;
+
+/** Shape of the background worker's reply to an `API_GET` / `API_REQUEST` message. */
 export interface BackgroundApiReply {
   ok: boolean;
   status: number;
@@ -59,10 +68,12 @@ export function replyToResult(reply: BackgroundApiReply | undefined): unknown {
 }
 
 /** Transport used inside the extension: the background worker performs the request. */
-export const chromeTransport: Transport = async (path) => {
+export const chromeTransport: Transport = async (path, { method = "GET", body } = {}) => {
   let reply: BackgroundApiReply | undefined;
+  const message =
+    method === "GET" ? { type: "API_GET", path } : { type: "API_REQUEST", method, path, body };
   try {
-    reply = await chrome.runtime.sendMessage({ type: "API_GET", path });
+    reply = await chrome.runtime.sendMessage(message);
   } catch {
     // "Extension context invalidated": the extension was reloaded or updated.
     throw new ApiError("extension-reloaded", "LeetTracker was updated. Refresh this tab.");
@@ -72,16 +83,22 @@ export const chromeTransport: Transport = async (path) => {
 
 /** Transport used by the local preview page: plain fetch (allowed by the backend's CORS). */
 export function createFetchTransport(baseUrl: string): Transport {
-  return async (path, signal) => {
+  return async (path, { method = "GET", body, signal } = {}) => {
     let response: Response;
     try {
-      response = await fetch(`${baseUrl}${path}`, { signal });
+      response = await fetch(`${baseUrl}${path}`, {
+        method,
+        signal,
+        ...(body === undefined
+          ? {}
+          : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      });
     } catch (error) {
       if (signal?.aborted) throw error;
       throw errorFromStatus(0, null);
     }
-    const body: unknown = await response.json().catch(() => null);
-    if (response.ok) return body;
-    throw errorFromStatus(response.status, (body as { detail?: unknown } | null)?.detail);
+    const data: unknown = await response.json().catch(() => null);
+    if (response.ok) return data;
+    throw errorFromStatus(response.status, (data as { detail?: unknown } | null)?.detail);
   };
 }

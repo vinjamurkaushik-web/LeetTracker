@@ -84,7 +84,11 @@ def db(pg_test_schema: tuple[str, sessionmaker[Session]]) -> Iterator[Session]:
     with TestSession() as session:
         session.execute(
             text(
-                f'TRUNCATE TABLE "{schema_name}".user_progress, '
+                f'TRUNCATE TABLE "{schema_name}".recommendation_items, '
+                f'"{schema_name}".recommendation_batch_topics, '
+                f'"{schema_name}".recommendation_batches, '
+                f'"{schema_name}".user_topic_preferences, '
+                f'"{schema_name}".user_progress, '
                 f'"{schema_name}".submissions, '
                 f'"{schema_name}".question_topics, '
                 f'"{schema_name}".topics, '

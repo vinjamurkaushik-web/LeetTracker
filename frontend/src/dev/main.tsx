@@ -11,4 +11,5 @@ mountLeetTracker({
   localStore: createWebStore(window.localStorage),
   tabStore: createWebStore(window.sessionStorage),
   mascotSrc,
+  leetcodeFetch: null, // the preview page is not on leetcode.com, so sync is unavailable
 });

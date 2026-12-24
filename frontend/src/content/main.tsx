@@ -10,4 +10,6 @@ mountLeetTracker({
   tabStore: chromeTabStore,
   // Served from the extension package (web_accessible_resources), not inlined in this bundle.
   mascotSrc: chrome.runtime.getURL("assets/mascot.png"),
+  // Requests to leetcode.com/graphql made with the tab's own session (see integrations/leetcode).
+  leetcodeFetch: window.fetch.bind(window),
 });

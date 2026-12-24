@@ -1,14 +1,28 @@
-// Weaknesses: topics the user marks as weak (stored locally), a placeholder for automatic
-// detection (Phase 5), and neutral topic-wise progress from the backend.
+// Weaknesses: the user's own weak topics with priorities (saved in PostgreSQL), 10
+// recommendations for them with the Hard progression, and neutral topic-wise progress.
 import { useMemo, useState } from "react";
-import { PhaseBadge } from "../components/ui/Badges";
+import {
+  addDraft,
+  draftFromSaved,
+  draftPayload,
+  isDraftDirty,
+  removeDraft,
+  setDraftPriority,
+  sortDraft,
+  topicsFromLegacySlugs,
+  type DraftPreference,
+} from "../components/Recommendations/logic";
 import { Card } from "../components/ui/Card";
 import { SearchInput, Segmented } from "../components/ui/Controls";
 import { Icon } from "../components/ui/Icon";
 import { Async, EmptyState } from "../components/ui/States";
-import { useApi } from "../hooks/useApi";
-import { useWeakTopics } from "../hooks/useLocalLists";
-import type { TopicProgress } from "../types/api";
+import { WeakTopicsCard } from "../components/Weaknesses/WeakTopicsCard";
+import { WeaknessRecommendationsCard } from "../components/Weaknesses/WeaknessRecommendationsCard";
+import { useEnv } from "../env";
+import { useAction } from "../hooks/useAction";
+import { setApiCache, useApi } from "../hooks/useApi";
+import { useStoredState } from "../hooks/useStoredState";
+import type { TopicPreference, TopicPreferenceInput, TopicProgress } from "../types/api";
 import { formatNumber } from "../utils/format";
 
 type View = "practised" | "all";
@@ -18,64 +32,89 @@ const VIEWS = [
   { value: "all", label: "All topics" },
 ] as const;
 
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
 export function WeaknessesPage() {
-  const topics = useApi("topics", (api) => api.topicProgress());
-  const weak = useWeakTopics();
+  const { localStore } = useEnv();
+  const topicList = useApi("topic-list", (api) => api.topics());
+  const topicProgress = useApi("topics", (api) => api.topicProgress());
+  const preferences = useApi("preferences", (api) => api.preferences());
+  const save = useAction((api, payload: TopicPreferenceInput[]) => api.savePreferences(payload));
+  // Phase 4 kept weak topics in this browser; they are offered once as an import.
+  const [legacySlugs, setLegacySlugs] = useStoredState<string[]>(localStore, "weak-topics", [], isStringArray);
+
+  // What the server has (updated right after a save), and the user's unsaved edits.
+  const [savedOverride, setSavedOverride] = useState<TopicPreference[] | null>(null);
+  const [edited, setEdited] = useState<DraftPreference[] | null>(null);
+  const saved = savedOverride ?? preferences.data;
+  const draft = edited ?? (saved ? draftFromSaved(saved) : []);
+  const dirty = saved ? isDraftDirty(draft, saved) : false;
+
   const [view, setView] = useState<View>("practised");
   const [search, setSearch] = useState("");
 
-  const nameBySlug = useMemo(
-    () => new Map((topics.data ?? []).map((topic) => [topic.slug, topic.name])),
-    [topics.data],
+  const legacyTopics = useMemo(
+    () =>
+      topicsFromLegacySlugs(legacySlugs, topicList.data ?? []).filter(
+        (topic) => !draft.some((item) => item.topic.id === topic.id),
+      ),
+    [legacySlugs, topicList.data, draft],
   );
+  const topicBySlug = useMemo(
+    () => new Map((topicList.data ?? []).map((topic) => [topic.slug, topic])),
+    [topicList.data],
+  );
+  const draftSlugs = new Set(draft.map((item) => item.topic.slug));
+
+  const onSave = async () => {
+    const result = await save.run(draftPayload(draft));
+    if (!result) return;
+    setApiCache("preferences", result);
+    setSavedOverride(result);
+    setEdited(null);
+    if (legacySlugs.length > 0) setLegacySlugs([]); // the browser copy is no longer needed
+  };
+
+  const toggleFromTable = (slug: string) => {
+    const topic = topicBySlug.get(slug);
+    if (!topic) return;
+    setEdited(draftSlugs.has(slug) ? removeDraft(draft, topic.id) : sortDraft(addDraft(draft, topic)));
+  };
 
   return (
     <div className="lt-page">
-      <Card
-        title="Topics I consider weak"
-        subtitle="Your own choice, saved in this browser. Phase 5 will prioritise these in recommendations."
-        action={
-          weak.slugs.length > 0 && (
-            <button type="button" className="lt-link-button" onClick={weak.clear}>
-              Clear all
-            </button>
-          )
-        }
-      >
-        {weak.slugs.length === 0 ? (
-          <EmptyState
-            title="No topics selected"
-            hint={
-              <>
-                Use the <Icon name="target" size={12} /> button next to a topic below to mark it.
-              </>
-            }
-          />
-        ) : (
-          <ul className="lt-selected-topics">
-            {weak.slugs.map((slug) => (
-              <li key={slug} className="lt-chip lt-chip--removable is-highlighted">
-                {nameBySlug.get(slug) ?? slug}
-                <button type="button" aria-label={`Remove ${nameBySlug.get(slug) ?? slug}`} onClick={() => weak.toggle(slug)}>
-                  <Icon name="close" size={11} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {preferences.data === undefined && savedOverride === null ? (
+        <Card title="My weak topics">
+          <Async state={preferences} loadingRows={3}>
+            {() => null}
+          </Async>
+        </Card>
+      ) : (
+        <WeakTopicsCard
+          topics={topicList.data}
+          draft={draft}
+          dirty={dirty}
+          saving={save.pending}
+          saveError={save.error}
+          legacyTopics={legacyTopics}
+          onAdd={(topic) => setEdited(sortDraft(addDraft(draft, topic)))}
+          onPriority={(id, priority) => setEdited(sortDraft(setDraftPriority(draft, id, priority)))}
+          onRemove={(id) => setEdited(removeDraft(draft, id))}
+          onSave={onSave}
+          onDiscard={() => setEdited(null)}
+          onImportLegacy={() =>
+            setEdited(sortDraft(legacyTopics.reduce((list, topic) => addDraft(list, topic), draft)))
+          }
+          onDismissLegacy={() => setLegacySlugs([])}
+        />
+      )}
 
-      <Card title="Detected weaknesses" action={<PhaseBadge phase={5} />} className="lt-card--placeholder">
-        <p className="lt-muted">
-          Phase 5 will detect weak topics from your submission history. Until then nothing is
-          inferred automatically. A low solved count alone is not treated as a weakness, because
-          it may only mean you have not practised a topic yet.
-        </p>
-      </Card>
+      <WeaknessRecommendationsCard savedCount={saved?.length ?? 0} dirty={dirty} />
 
       <Card
         title="Topic progress"
-        subtitle="Solved and attempted questions per topic. A question counts in each of its topics."
+        subtitle="Solved and attempted questions per topic. A question counts in each of its topics. Use the target button to add a topic to your weak topics."
         action={<Segmented label="Topics shown" options={VIEWS} value={view} onChange={setView} />}
       >
         <div className="lt-toolbar">
@@ -85,15 +124,9 @@ export function WeaknessesPage() {
             <span className="lt-legend__swatch lt-tone--warning" /> Attempted, not solved
           </span>
         </div>
-        <Async state={topics} loadingRows={6}>
+        <Async state={topicProgress} loadingRows={6}>
           {(rows) => (
-            <TopicTable
-              rows={rows}
-              view={view}
-              search={search}
-              selected={weak.selected}
-              onToggle={weak.toggle}
-            />
+            <TopicTable rows={rows} view={view} search={search} selected={draftSlugs} onToggle={toggleFromTable} />
           )}
         </Async>
       </Card>
@@ -135,8 +168,8 @@ function TopicTable({ rows, view, search, selected, onToggle }: TopicTableProps)
               type="button"
               className={`lt-icon-button lt-weak-toggle ${isWeak ? "is-on" : ""}`}
               aria-pressed={isWeak}
-              aria-label={isWeak ? `Unmark ${row.name} as weak` : `Mark ${row.name} as weak`}
-              title={isWeak ? "Marked as weak (click to unmark)" : "Mark as weak"}
+              aria-label={isWeak ? `Remove ${row.name} from weak topics` : `Add ${row.name} to weak topics`}
+              title={isWeak ? "In your weak topics (click to remove, then Save)" : "Add to weak topics (then Save)"}
               onClick={() => onToggle(row.slug)}
             >
               <Icon name="target" />

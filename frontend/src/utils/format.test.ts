@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatNumber, formatPercent, formatRelative, leetcodeProblemUrl } from "./format";
+import { formatNumber, formatPercent, formatRelative, formatTimeAgo, leetcodeProblemUrl } from "./format";
 
 describe("format", () => {
   it("formats numbers and percentages", () => {
@@ -20,5 +20,13 @@ describe("format", () => {
 
   it("builds LeetCode problem URLs", () => {
     expect(leetcodeProblemUrl("two-sum")).toBe("https://leetcode.com/problems/two-sum/");
+  });
+
+  it("formats recent times for the last sync", () => {
+    const now = Date.parse("2026-12-24T12:00:00Z");
+    expect(formatTimeAgo("2026-12-24T11:59:40Z", now)).toBe("just now");
+    expect(formatTimeAgo("2026-12-24T11:55:00Z", now)).toBe("5 min ago");
+    expect(formatTimeAgo("2026-12-24T09:00:00Z", now)).toBe("3 h ago");
+    expect(formatTimeAgo("2026-12-20T09:00:00Z", now)).not.toMatch(/ago/);
   });
 });

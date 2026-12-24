@@ -18,11 +18,13 @@ settings = get_settings()
 
 app = FastAPI(
     title=settings.app_name,
-    version="0.3.0",
+    version="0.6.0",
     description=(
-        "Read-only access to the local LeetCode question catalogue, submission history and "
-        "progress statistics. Timestamps are UTC. List endpoints share `page` and `limit`; "
-        "unknown query parameters are rejected with 422."
+        "Local LeetCode question catalogue, submission history and progress statistics "
+        "(read-only), weak-topic preferences, the recommendation engine and manual LeetCode "
+        "submission sync. "
+        "Timestamps are UTC. List endpoints share `page` and `limit`; unknown query "
+        "parameters are rejected with 422."
     ),
 )
 register_exception_handlers(app)

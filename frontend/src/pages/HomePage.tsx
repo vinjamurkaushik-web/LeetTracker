@@ -1,7 +1,8 @@
-// Home: headline numbers, the recommendation card and a short progress overview.
+// Home: headline numbers, the two recommendation options and a short progress overview.
 import { BarList } from "../charts/BarList";
 import type { SectionId } from "../components/Navigation/sections";
-import { RecommendationsCard } from "../components/Recommendations/RecommendationsCard";
+import { TopicRecommendationsCard } from "../components/Recommendations/TopicRecommendationsCard";
+import { TopRecommendationsCard } from "../components/Recommendations/TopRecommendationsCard";
 import { DifficultyBadge } from "../components/ui/Badges";
 import { Card, StatTile } from "../components/ui/Card";
 import { Async } from "../components/ui/States";
@@ -38,7 +39,13 @@ export function HomePage({ onNavigate }: { onNavigate: (section: SectionId) => v
         )}
       </Async>
 
-      <RecommendationsCard />
+      <TopicRecommendationsCard />
+      <TopRecommendationsCard />
+      <p className="lt-footnote">
+        Recommendations use the progress stored in your local database. Questions solved on
+        LeetCode since your last sync count as unsolved until you press Sync at the top of the
+        dashboard.
+      </p>
 
       <Card
         title="Progress overview"

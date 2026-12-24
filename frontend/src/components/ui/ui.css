@@ -53,8 +53,6 @@
   border: 1px solid transparent;
 }
 .lt-card--featured .lt-card__title { font-size: 15px; }
-/* Sample data: dashed outline so it never looks like real data. */
-.lt-card--sample .lt-recs { border: 1px dashed var(--lt-border-strong); border-radius: var(--lt-radius-sm); }
 .lt-card--placeholder { background: var(--lt-bg); border-style: dashed; }
 
 /* Stat tiles */
@@ -108,16 +106,6 @@
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
-}
-.lt-badge--sample {
-  color: var(--lt-warning);
-  border: 1px dashed rgba(242, 184, 75, 0.6);
-  background: rgba(242, 184, 75, 0.08);
-}
-.lt-badge--phase {
-  color: var(--lt-accent);
-  border: 1px solid rgba(139, 124, 246, 0.4);
-  background: var(--lt-accent-soft);
 }
 
 .lt-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -183,6 +171,11 @@
 }
 .lt-button:hover { background: var(--lt-surface-3); border-color: var(--lt-accent); }
 .lt-button--ghost { background: transparent; }
+.lt-button--primary { background: var(--lt-gradient); border-color: transparent; color: #0d111a; }
+.lt-button--primary:hover { background: var(--lt-gradient); border-color: transparent; filter: brightness(1.08); }
+.lt-button:disabled { opacity: 0.45; cursor: default; filter: none; }
+.lt-badge--locked { color: var(--lt-muted); background: var(--lt-surface-3); }
+.lt-badge--unlocked { color: var(--lt-hard); background: rgba(243, 107, 127, 0.14); }
 .lt-link-button {
   padding: 0;
   border: 0;

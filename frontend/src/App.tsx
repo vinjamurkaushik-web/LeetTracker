@@ -10,6 +10,7 @@ import { clearApiCache, RefreshContext } from "./hooks/useApi";
 import { useBackendStatus } from "./hooks/useBackendStatus";
 import { LocalListsProvider } from "./hooks/useLocalLists";
 import { useStoredState } from "./hooks/useStoredState";
+import { useSync } from "./hooks/useSync";
 import { AnalyticsPage } from "./pages/AnalyticsPage";
 import { HomePage } from "./pages/HomePage";
 import { ProblemsPage } from "./pages/ProblemsPage";
@@ -49,6 +50,10 @@ export default function App() {
     recheck();
   }, [recheck]);
 
+  // After a successful sync every section reloads from the updated database. Stored
+  // recommendation batches are not regenerated; they show their questions' new status.
+  const sync = useSync(refresh);
+
   if (!openLoaded) return null; // avoid flashing the closed state before it is restored
 
   return (
@@ -62,6 +67,7 @@ export default function App() {
           onSectionChange={setSection}
           status={status}
           onRefresh={refresh}
+          sync={sync}
         >
           {/* Sections load data only while the dashboard is open. */}
           {open && <Section id={section} onNavigate={setSection} />}

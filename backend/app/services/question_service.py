@@ -24,8 +24,11 @@ def question_has_topic(topic: str) -> ColumnElement[bool]:
     return Question.topics.any(or_(Topic.slug == wanted, func.lower(Topic.name) == wanted))
 
 
-def _attempt_status_condition(status: AttemptStatus) -> ColumnElement[bool]:
-    """Condition on the outer-joined UserProgress row (NULL when never attempted)."""
+def attempt_status_condition(status: AttemptStatus) -> ColumnElement[bool]:
+    """Condition on the outer-joined UserProgress row (NULL when never attempted).
+
+    Shared with the recommendation service so both use the same definitions.
+    """
     attempted = func.coalesce(UserProgress.attempts_count, 0) > 0
     solved = func.coalesce(UserProgress.is_solved, False).is_(True)
     if status is AttemptStatus.SOLVED:
@@ -62,7 +65,7 @@ def list_questions(db: Session, query: QuestionQuery) -> PageResult[Question]:
     if query.is_solved is not None:
         stmt = stmt.where(func.coalesce(UserProgress.is_solved, False).is_(query.is_solved))
     if query.attempt_status is not None:
-        stmt = stmt.where(_attempt_status_condition(query.attempt_status))
+        stmt = stmt.where(attempt_status_condition(query.attempt_status))
     if query.search is not None:
         stmt = stmt.where(Question.title.icontains(query.search, autoescape=True))
 

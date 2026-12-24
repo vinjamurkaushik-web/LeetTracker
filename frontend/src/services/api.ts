@@ -10,10 +10,21 @@ import type {
   QuestionDetail,
   QuestionFilters,
   QuestionListItem,
+  RecommendationBatch,
+  RecommendationBatchSummary,
+  RecommendationHistoryFilters,
+  RecommendationMode,
   SortOrder,
   SubmissionFilters,
   SubmissionListItem,
+  SyncRequest,
+  SyncResult,
+  SyncStatus,
+  TopicListItem,
+  TopicPreference,
+  TopicPreferenceInput,
   TopicProgress,
+  WeaknessProgress,
 } from "../types/api";
 import type { Transport } from "./transport";
 
@@ -32,6 +43,8 @@ export function buildQuery(params: object): string {
 
 export function createApi(transport: Transport) {
   const get = <T>(path: string) => transport(path) as Promise<T>;
+  const send = <T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) =>
+    transport(path, { method, body }) as Promise<T>;
 
   return {
     databaseHealth: () => get<HealthResponse>("/health/db"),
@@ -50,6 +63,27 @@ export function createApi(transport: Transport) {
 
     submissions: (filters: SubmissionFilters = {}) =>
       get<Page<SubmissionListItem>>(`/submissions${buildQuery(filters)}`),
+
+    topics: (search?: string) => get<TopicListItem[]>(`/topics${buildQuery({ search })}`),
+
+    preferences: () => get<TopicPreference[]>("/preferences/topics"),
+    savePreferences: (topics: TopicPreferenceInput[]) =>
+      send<TopicPreference[]>("PUT", "/preferences/topics", { topics }),
+    deletePreference: (topicId: number) => send<null>("DELETE", `/preferences/topics/${topicId}`),
+
+    recommendForTopics: (topicIds: number[]) =>
+      send<RecommendationBatch>("POST", "/recommendations/topic", { topic_ids: topicIds }),
+    recommendTop: () => send<RecommendationBatch>("POST", "/recommendations/top"),
+    recommendForWeaknesses: () => send<RecommendationBatch>("POST", "/recommendations/weakness"),
+    weaknessProgress: () => get<WeaknessProgress>("/recommendations/weakness/progress"),
+    latestRecommendation: (mode: RecommendationMode) =>
+      get<RecommendationBatch | null>(`/recommendations/latest${buildQuery({ mode })}`),
+    recommendationHistory: (filters: RecommendationHistoryFilters = {}) =>
+      get<Page<RecommendationBatchSummary>>(`/recommendations/history${buildQuery(filters)}`),
+    recommendationBatch: (id: number) => get<RecommendationBatch>(`/recommendations/${id}`),
+
+    syncStatus: () => get<SyncStatus>("/sync/status"),
+    syncLeetCode: (request: SyncRequest) => send<SyncResult>("POST", "/sync/leetcode", request),
   };
 }
 

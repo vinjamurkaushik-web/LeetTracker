@@ -103,6 +103,67 @@ Parameters, examples, error responses and run/test commands are in the README ("
 
 ---
 
+## Phase 5: Recommendation Engine — Completed
+
+### What was built
+- **Migration `08d4d528af37`** (adds tables only; existing tables and data untouched; upgrade → downgrade → upgrade verified in a throwaway schema; a `pg_dump` backup was taken before applying it to the dev database):
+  - `user_topic_preferences`: `topic_id` (unique FK, cascade), `priority` (check: high/medium/low), timestamps.
+  - `recommendation_batches`: `mode` (check: topic/top/weakness), `created_at`, `requested_count`, `returned_count` (checked ≤ requested), `hard_eligible`, `repeat_relaxed`, `notes` (JSON list of explanations).
+  - `recommendation_batch_topics`: batch ↔ topic with the priority at the time; unique per batch.
+  - `recommendation_items`: batch, question, `position`, `reason`, `topic_id` (slot topic, SET NULL), `created_at`; unique (batch, question).
+- **Engine** `backend/app/recommendation/` (pure Python, no DB): `config.py` (all thresholds), `analysis.py` (topic assessment, Top-mode ranking, Hard threshold), `selection.py` (priority allocation, difficulty mix, repeat avoidance with gradual relaxation), `reasons.py` (explanations built from real numbers).
+- **Services:** `recommendation_service.py` (SQL candidate filtering, three modes, history, Hard progression), `preference_service.py`, `topic_service.py`. `question_service.attempt_status_condition` is now shared so "unattempted" means the same everywhere.
+- **Endpoints:** `GET /api/topics`; `GET`/`PUT /api/preferences/topics`, `DELETE /api/preferences/topics/{topic_id}`; `POST /api/recommendations/{topic,top,weakness}`; `GET /api/recommendations/{weakness/progress,latest,history,{batch_id}}`. API version 0.5.0.
+- **Extension:** the background worker accepts `API_REQUEST` with a method and JSON body; the allow-list is per method (POST only to `recommendations`, PUT/DELETE only to `preferences`). Version 0.5.0.
+- **Dashboard:** Home has *Choose your topics* (searchable picker, max 2, Generate / New batch) and *Top recommended questions* (generated automatically the first time, New batch). Weaknesses has the preference editor (search, High/Medium/Low, remove, Save; Phase 4 browser-saved topics offered once as an import), *Generate 10 questions*, and the Hard progression strip with the previous batch's progress. All Problems highlights weak topics from the backend. Mock recommendations and their sample badge were removed.
+
+### Algorithm decisions
+- Never relaxed: solved, attempted-but-unsolved and paid-only questions are filtered in SQL before ranking (paid-only because they cannot be opened without a subscription; none of the 795 appear in the history).
+- Repeat avoidance per mode, window 3 batches, relaxed 3 → 2 → 1 → 0 only when it adds questions; never-recommended questions first, then the longest-ago ones.
+- Low exposure (< 3 attempted questions) is "insufficient exposure", never weakness; such topics appear in Top mode only as labelled exploration picks (1 of 5 slots).
+- Weakness: manual priority decides the allocation (3 : 2 : 1, largest remainder, every topic ≥ 1 slot when possible, shortfalls redistributed); automatic assessment only adds context and breaks ties.
+- Hard: eligible when ≥ ceil(60% × returned) of the previous Weakness batch is solved (6/10), evaluated on current `user_progress`; Home batches are ignored.
+- Reopening the dashboard shows the latest stored batch (`/recommendations/latest`) instead of generating, so page loads do not consume repeat-avoidance history.
+
+### Verification
+- Backend: `pytest`, `180 passed` (119 existing, 23 engine unit tests, 28 API tests covering the 20 required cases plus preferences, history, validation and query counts, 10 OpenAPI contract checks).
+- Frontend: `tsc` clean, Vitest `30 passed`. Extension: `node --test`, `7 passed`.
+- Real data, on a throwaway copy of the database: DP + Graph Theory gave 5 questions, the refresh 5 different ones; Top mode led with Counting (2 of 4 solved) and labelled Heap as exploration; Weakness with DP High, Graph Theory High, Tree Medium gave 4/4/2 and 4 Easy + 6 Medium; after marking 6 of them solved, Hard unlocked and the next batch was 3 Easy + 5 Medium + 2 Hard.
+- Browser (Playwright, built extension, backend on a throwaway copy): 27 checks passed, including generate/refresh, max two topics, batches kept across page loads, preferences saved and reloaded, generate blocked while unsaved, Hard unlocking at 6/10, and no console errors. The Phase 4 mascot checks still pass.
+- The dev database ends with the same row counts and no batches or preferences created by testing.
+
+### Known limitations
+- **No synchronisation yet:** the database snapshot has 61 solved questions while the live account has 62. Questions solved on LeetCode after the import still count as unsolved and can be recommended until Phase 6 updates `user_progress`. Everything reads `user_progress` at request time, so it will follow sync automatically.
+- Unsaved weak-topic edits are lost if you switch sections before saving.
+- Revision bookmarks remain in `chrome.storage.local` (unchanged by design).
+
+---
+
+## Phase 6: Manual LeetCode Submission Sync — Implemented, real-account verification pending
+
+### What was built
+- **No schema change, no migration.** It uses the existing unique index on `submissions.leetcode_submission_id`. The last sync time is kept in `chrome.storage.local`.
+- **Backend:** `POST /api/sync/leetcode` and `GET /api/sync/status` (`api/routes/sync.py`, `schemas/sync.py`). `sync_service.sync_submissions` validates and normalises with the existing `normalize_submission`, takes a transaction-scoped advisory lock, inserts with `ON CONFLICT DO NOTHING RETURNING`, recalculates `user_progress` with the existing `recalculate_user_progress`, and commits once (rollback on any error). Unmapped problems are stored with `question_id` NULL, as in Phase 2, and reported as a warning. The Phase 2 import path is unchanged. API version 0.6.0.
+- **Retrieval** (`frontend/src/integrations/leetcode/client.ts`): same-origin GraphQL from the leetcode.com tab with the signed-in session (`userStatus`, then `submissionList` with offset/lastKey, 20 per page, 300 ms apart). Incremental mode stops at the page that reaches the newest stored submission; full mode reads everything. Caps are 100/500 pages. All or nothing: any failure or incomplete pagination sends nothing.
+- **Extension:** the worker allow-list now permits `GET /api/sync/…` and `POST /api/sync/…`. No new permissions. Version 0.6.0. `leetcode-collector.js` now only points to the real location.
+- **Dashboard:** a Sync button in the header (disabled and "Syncing…" while running; a second click joins the running sync; the tooltip shows the last sync). A status strip shows progress, then the result (retrieved, new, already stored, newly solved with names, total, unmapped warning, last sync, *Full re-check*) or a plain-language error with Retry. Success reloads every section. The Home footnote no longer says sync is missing.
+
+### Verification
+- Backend: `pytest`, `203 passed` (180 existing plus 21 sync API tests and 2 contract checks). The sync tests cover inserting all attempts, non-Accepted attempts, existing rows untouched, idempotency, repeated records, unmapped problems, empty history, 8 invalid-data cases, incomplete retrieval refused, DB failure rollback, status, progress/recommendation APIs following the sync (old batch not rewritten, new batch excludes the newly solved question) and 3 overlapping syncs inserting exactly once.
+- Frontend: `tsc` clean, Vitest `56 passed` (new: the LeetCode client's pagination, cut-off, dedupe, stuck pagination, page cap, not signed in, expired session, 401/403/429/5xx/network/non-JSON/bad format; the sync controller; duplicate-click prevention; error messages; the API methods; time formatting). Extension: `node --test`, `8 passed`. `npm run build` OK.
+- Browser (Playwright, built extension, backend on a throwaway copy of the real data, LeetCode GraphQL mocked): every sync check passed. That covers the button, loading state, double click starting one sync, incremental stopping after 1 page, result counts, a WA + AC pair stored as two attempts and solved, a WA-only question attempted, Home stats refreshing, last sync remembered, a second sync importing nothing, a full re-check over 2 pages importing nothing, five error cases importing nothing, Retry, and navigation and mascot afterwards. The Phase 5 (27) and Phase 4 mascot checks still pass (84 checks in all).
+- Dev database after all testing: 169 submissions, 61 solved, 17 batches, 4 preferences, Alembic head `08d4d528af37`, no leftover test schemas.
+
+### Still to do before Phase 6 is complete
+- **Run a sync with the real account on leetcode.com** (instructions in the Phase 6 report): confirm the 169 existing submissions are skipped, new ones are imported, and the newly solved question leaves the recommendations. Automated browsers cannot reach leetcode.com, so this has not been done.
+
+### Known limitations
+- If LeetCode starts requiring a CSRF header for `submissionList`, the sync stops with "LeetCode refused the request" and imports nothing. It is not worked around.
+- Submissions for problems newer than the local catalogue count only after `scripts/import_leetcode.py --questions-only`.
+- Sync works only in a leetcode.com tab (not the dev preview). No background sync.
+
+---
+
 ## Upcoming Phases (Not Yet Implemented)
-- Phase 5: recommendation engine, weakness detection, persistent topic preferences and revision bookmarks.
-- Later: Chrome extension incremental submission sync.
+- Automatic background sync (`chrome.alarms`), if wanted.
+- Later: persistent revision bookmarks in PostgreSQL if wanted.

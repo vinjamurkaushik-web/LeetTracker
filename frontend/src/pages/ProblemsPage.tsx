@@ -7,7 +7,7 @@ import { ProblemRow, solveState } from "../components/ui/ProblemRow";
 import { Async, EmptyState } from "../components/ui/States";
 import { useEnv } from "../env";
 import { useApi } from "../hooks/useApi";
-import { useSavedQuestions, useWeakTopics } from "../hooks/useLocalLists";
+import { useSavedQuestions } from "../hooks/useLocalLists";
 import { useStoredState } from "../hooks/useStoredState";
 import type { AttemptStatus, Difficulty } from "../types/api";
 import { formatNumber } from "../utils/format";
@@ -57,7 +57,12 @@ export function ProblemsPage() {
   const [filters, setFilters] = useStoredState<Filters>(tabStore, "problems-filters", DEFAULT_FILTERS, isFilters);
   const topics = useApi("topics", (api) => api.topicProgress());
   const saved = useSavedQuestions();
-  const weak = useWeakTopics();
+  const preferences = useApi("preferences", (api) => api.preferences());
+  // Weak topics (saved in the database) are highlighted in the topic chips.
+  const weakSlugs = useMemo(
+    () => new Set((preferences.data ?? []).map((pref) => pref.topic.slug)),
+    [preferences.data],
+  );
 
   // Any filter change returns to page 1.
   const update = useCallback(
@@ -131,7 +136,7 @@ export function ProblemsPage() {
                       state={solveState(question)}
                       saved={saved.ids.has(question.id)}
                       onToggleSave={() => saved.toggle(question.id)}
-                      highlightedTopics={weak.selected}
+                      highlightedTopics={weakSlugs}
                     />
                   ))}
                 </ul>

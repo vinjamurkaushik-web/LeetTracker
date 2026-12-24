@@ -7,19 +7,6 @@ export function DifficultyBadge({ difficulty }: { difficulty: string }) {
   );
 }
 
-/** Marks content that does not come from the user's data. */
-export function SampleBadge({ label = "Sample data" }: { label?: string }) {
-  return (
-    <span className="lt-badge lt-badge--sample" title="Not from your database">
-      {label}
-    </span>
-  );
-}
-
-export function PhaseBadge({ phase }: { phase: number }) {
-  return <span className="lt-badge lt-badge--phase">Coming in Phase {phase}</span>;
-}
-
 interface TopicChipsProps {
   topics: readonly (TopicTag | string)[];
   max?: number;

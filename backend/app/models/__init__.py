@@ -10,6 +10,12 @@ schemas from `app/schemas/` first.
 from app.database.base import Base
 from app.models.question import Question
 from app.models.question_topic import QuestionTopic
+from app.models.recommendation import (
+    RecommendationBatch,
+    RecommendationBatchTopic,
+    RecommendationItem,
+    UserTopicPreference,
+)
 from app.models.submission import Submission
 from app.models.topic import Topic
 from app.models.user_progress import UserProgress
@@ -18,7 +24,11 @@ __all__ = [
     "Base",
     "Question",
     "QuestionTopic",
+    "RecommendationBatch",
+    "RecommendationBatchTopic",
+    "RecommendationItem",
     "Submission",
     "Topic",
     "UserProgress",
+    "UserTopicPreference",
 ]

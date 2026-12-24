@@ -16,6 +16,15 @@ export function clearApiCache(): void {
   cache.clear();
 }
 
+/** Store a result for `key` (e.g. after saving), so the next `useApi(key)` starts with it. */
+export function setApiCache(key: string, data: unknown): void {
+  cache.set(key, data);
+}
+
+export function toApiError(reason: unknown): ApiError {
+  return reason instanceof ApiError ? reason : new ApiError("http", "Unexpected error.");
+}
+
 export function useApiClient(): Api {
   const { transport } = useEnv();
   return useMemo(() => createApi(transport), [transport]);
@@ -84,8 +93,7 @@ export function useApi<T>(
       },
       (reason: unknown) => {
         if (!active) return;
-        const error =
-          reason instanceof ApiError ? reason : new ApiError("http", "Unexpected error.");
+        const error = toApiError(reason);
         setSnapshot((previous) => ({
           key,
           data: previous.key === key ? previous.data : undefined,

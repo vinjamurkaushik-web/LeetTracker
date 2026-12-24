@@ -12,7 +12,7 @@
  * use chrome.storage when persistence is needed.
  */
 
-import { apiGet, getHealth } from "../services/backend-api.js";
+import { apiGet, apiRequest, getHealth } from "../services/backend-api.js";
 
 const tabStateKey = (tabId, key) => `tab:${tabId}:${key}`;
 
@@ -26,6 +26,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     case "API_GET":
       apiGet(message.path).then(sendResponse);
+      return true;
+
+    case "API_REQUEST": // POST/PUT/DELETE (and GET); backend-api.js enforces the allow-list
+      apiRequest(message.method, message.path, message.body).then(sendResponse);
       return true;
 
     case "TAB_STATE_GET": {

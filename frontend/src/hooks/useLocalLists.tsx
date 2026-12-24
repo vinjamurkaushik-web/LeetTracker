@@ -1,7 +1,7 @@
 // User choices kept in this browser (chrome.storage.local), not in the database:
-// - topics the user marks as weak
 // - questions saved for revision
-// Moving them to PostgreSQL needs new tables and endpoints; that is planned for Phase 5.
+// Weak topics moved to PostgreSQL in Phase 5 (`/api/preferences/topics`); the old browser
+// copy ("weak-topics") is only read once by the Weaknesses page to offer an import.
 //
 // One provider owns the state so every section sees the same lists immediately.
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
@@ -13,9 +13,6 @@ export interface SavedQuestion {
   savedAt: string;
 }
 
-const isStringArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((item) => typeof item === "string");
-
 const isSavedList = (value: unknown): value is SavedQuestion[] =>
   Array.isArray(value) &&
   value.every(
@@ -26,14 +23,6 @@ const isSavedList = (value: unknown): value is SavedQuestion[] =>
       typeof (item as SavedQuestion).savedAt === "string",
   );
 
-interface WeakTopics {
-  slugs: string[];
-  selected: ReadonlySet<string>;
-  toggle: (slug: string) => void;
-  clear: () => void;
-  loaded: boolean;
-}
-
 interface SavedQuestions {
   /** Newest first. */
   saved: SavedQuestion[];
@@ -42,11 +31,10 @@ interface SavedQuestions {
   loaded: boolean;
 }
 
-const LocalListsContext = createContext<{ weak: WeakTopics; saved: SavedQuestions } | null>(null);
+const LocalListsContext = createContext<{ saved: SavedQuestions } | null>(null);
 
 export function LocalListsProvider({ children }: { children: ReactNode }) {
   const { localStore } = useEnv();
-  const [slugs, setSlugs, weakLoaded] = useStoredState<string[]>(localStore, "weak-topics", [], isStringArray);
   const [saved, setSaved, savedLoaded] = useStoredState<SavedQuestion[]>(
     localStore,
     "revision-saved",
@@ -54,14 +42,6 @@ export function LocalListsProvider({ children }: { children: ReactNode }) {
     isSavedList,
   );
 
-  const toggleWeak = useCallback(
-    (slug: string) =>
-      setSlugs((current) =>
-        current.includes(slug) ? current.filter((item) => item !== slug) : [...current, slug],
-      ),
-    [setSlugs],
-  );
-  const clearWeak = useCallback(() => setSlugs([]), [setSlugs]);
   const toggleSaved = useCallback(
     (id: number) =>
       setSaved((current) =>
@@ -74,7 +54,6 @@ export function LocalListsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      weak: { slugs, selected: new Set(slugs), toggle: toggleWeak, clear: clearWeak, loaded: weakLoaded },
       saved: {
         saved,
         ids: new Set(saved.map((item) => item.id)),
@@ -82,7 +61,7 @@ export function LocalListsProvider({ children }: { children: ReactNode }) {
         loaded: savedLoaded,
       },
     }),
-    [slugs, toggleWeak, clearWeak, weakLoaded, saved, toggleSaved, savedLoaded],
+    [saved, toggleSaved, savedLoaded],
   );
 
   return <LocalListsContext.Provider value={value}>{children}</LocalListsContext.Provider>;
@@ -94,5 +73,4 @@ function useLocalLists() {
   return lists;
 }
 
-export const useWeakTopics = (): WeakTopics => useLocalLists().weak;
 export const useSavedQuestions = (): SavedQuestions => useLocalLists().saved;

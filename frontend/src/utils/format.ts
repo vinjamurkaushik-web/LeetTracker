@@ -23,5 +23,14 @@ export function formatRelative(iso: string, now = Date.now()): string {
   return relativeFormat.format(Math.round(days / 365), "year");
 }
 
+/** "just now", "5 min ago", "3 h ago", then a date. For recent events such as a sync. */
+export function formatTimeAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.floor((now - new Date(iso).getTime()) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return formatDate(iso);
+}
+
 export const leetcodeProblemUrl = (slug: string): string =>
   `https://leetcode.com/problems/${encodeURIComponent(slug)}/`;

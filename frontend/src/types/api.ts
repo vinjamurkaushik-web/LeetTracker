@@ -105,6 +105,111 @@ export interface TopicProgress extends ProgressBreakdown {
   slug: string;
 }
 
+// ---- Topics, weak-topic preferences and recommendations (Phase 5) ----
+
+export type Priority = "high" | "medium" | "low";
+export type RecommendationMode = "topic" | "top" | "weakness";
+
+export interface TopicRef {
+  id: number;
+  name: string;
+  slug: string;
+}
+
+export interface TopicListItem extends TopicRef {
+  question_count: number;
+}
+
+export interface TopicPreference {
+  topic: TopicRef;
+  priority: Priority;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TopicPreferenceInput {
+  topic_id: number;
+  priority: Priority;
+}
+
+export interface RecommendedQuestion {
+  position: number;
+  reason: string | null;
+  topic: TopicRef | null;
+  /** Current solved/attempted status, not the status when it was recommended. */
+  question: QuestionListItem;
+}
+
+export interface BatchTopic {
+  topic: TopicRef;
+  priority: Priority | null;
+}
+
+export interface RecommendationBatchSummary {
+  id: number;
+  mode: RecommendationMode;
+  created_at: string;
+  requested_count: number;
+  returned_count: number;
+  solved_count: number;
+  hard_eligible: boolean;
+  repeat_relaxed: boolean;
+  notes: string[];
+  topics: BatchTopic[];
+}
+
+export interface RecommendationBatch extends RecommendationBatchSummary {
+  items: RecommendedQuestion[];
+}
+
+export interface WeaknessProgress {
+  hard_eligible: boolean;
+  required_solved: number | null;
+  previous_batch: RecommendationBatchSummary | null;
+  message: string;
+}
+
+// ---- LeetCode sync (Phase 6) ----
+
+export type SyncMode = "incremental" | "full";
+
+export interface SyncStatus {
+  total_submissions: number;
+  solved_questions: number;
+  latest_submission_at: string | null;
+  latest_leetcode_submission_id: number | null;
+}
+
+export interface SyncRequest {
+  mode: SyncMode;
+  complete: true;
+  pages_fetched: number;
+  submissions: unknown[];
+}
+
+export interface NewlySolvedQuestion {
+  id: number;
+  frontend_id: string;
+  title: string;
+  title_slug: string;
+  difficulty: string;
+}
+
+export interface SyncResult {
+  status: "success" | "warning";
+  mode: SyncMode;
+  total_retrieved: number;
+  new_submissions: number;
+  duplicates_skipped: number;
+  unmapped_submissions: number;
+  unmapped_slugs: string[];
+  newly_solved_questions: number;
+  newly_solved: NewlySolvedQuestion[];
+  total_submissions: number;
+  solved_questions: number;
+  message: string;
+}
+
 // ---- Query parameters ----
 
 interface PageParams {
@@ -135,4 +240,8 @@ export interface SubmissionFilters extends PageParams {
   date_from?: string;
   date_to?: string;
   order?: SortOrder;
+}
+
+export interface RecommendationHistoryFilters extends PageParams {
+  mode?: RecommendationMode;
 }

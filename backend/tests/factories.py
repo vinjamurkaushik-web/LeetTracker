@@ -17,6 +17,8 @@ def make_question(
     title: str,
     difficulty: str = "Easy",
     topics: tuple[tuple[str, str], ...] = (("Array", "array"),),
+    *,
+    is_paid_only: bool = False,
 ) -> NormalizedQuestion:
     return NormalizedQuestion(
         leetcode_id=leetcode_id,
@@ -25,7 +27,7 @@ def make_question(
         title_slug=slug,
         difficulty=difficulty,
         url=f"https://leetcode.com/problems/{slug}/",
-        is_paid_only=False,
+        is_paid_only=is_paid_only,
         topics=tuple(NormalizedTopic(name=n, slug=s) for n, s in topics),
     )
 

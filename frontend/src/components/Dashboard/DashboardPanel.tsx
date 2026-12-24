@@ -1,10 +1,12 @@
 // The dashboard panel: fixed to the right half of the viewport, full height, over the
 // LeetCode page (which stays visible and usable on the left). Never modifies the page.
 import { useEffect, useRef, type ReactNode } from "react";
+import type { SyncController } from "../../hooks/useSync";
 import { useEnv } from "../../env";
 import { STATUS_LABEL, type BackendStatus } from "../../hooks/useBackendStatus";
 import { Mascot } from "../Mascot/Mascot";
 import { NavTabs } from "../Navigation/NavTabs";
+import { SyncButton, SyncNotice } from "../Sync/Sync";
 import type { SectionId } from "../Navigation/sections";
 import { Icon } from "../ui/Icon";
 import { ConnectionNotice } from "./ConnectionNotice";
@@ -16,6 +18,7 @@ interface DashboardPanelProps {
   onSectionChange: (section: SectionId) => void;
   status: BackendStatus;
   onRefresh: () => void;
+  sync: SyncController;
   children: ReactNode;
 }
 
@@ -26,6 +29,7 @@ export function DashboardPanel({
   onSectionChange,
   status,
   onRefresh,
+  sync,
   children,
 }: DashboardPanelProps) {
   const { mascotSrc } = useEnv();
@@ -71,6 +75,7 @@ export function DashboardPanel({
           <span className="lt-pill__dot" aria-hidden="true" />
           {STATUS_LABEL[status]}
         </span>
+        <SyncButton sync={sync} />
         <button type="button" className="lt-icon-button" aria-label="Refresh data" title="Refresh data" onClick={onRefresh}>
           <Icon name="refresh" />
         </button>
@@ -80,6 +85,7 @@ export function DashboardPanel({
       </header>
       <NavTabs current={section} onChange={onSectionChange} />
       <ConnectionNotice status={status} onRetry={onRefresh} />
+      <SyncNotice sync={sync} />
       <div
         ref={body}
         className="lt-panel__body"

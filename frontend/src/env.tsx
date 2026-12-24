@@ -12,6 +12,8 @@ export interface AppEnv {
   /** Current tab only, survives page loads. */
   tabStore: KeyValueStore;
   mascotSrc: string;
+  /** Same-origin fetch of the leetcode.com tab, for LeetCode sync; null outside LeetCode. */
+  leetcodeFetch: typeof fetch | null;
 }
 
 export const EnvContext = createContext<AppEnv | null>(null);

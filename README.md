@@ -2,7 +2,7 @@
 
 A personal, locally run platform for tracking LeetCode practice and recommending what to solve next.
 
-> **Status: Phase 4 complete (Chrome extension dashboard).** The database, the idempotent LeetCode import, a read-only REST API, and a dashboard injected into leetcode.com by a Chrome extension are implemented and tested. The backend starts automatically with Docker Desktop. Recommendation logic, weakness detection and automatic submission syncing are planned for later phases. See [Planned features](#11-planned-features-not-implemented-yet).
+> **Status: Phase 6 implemented (manual LeetCode sync); awaiting verification with the real account.** The database, the idempotent LeetCode import, the REST API, a dashboard injected into leetcode.com by a Chrome extension, weak-topic preferences, a rule-based recommendation engine and a manual **Sync** button that imports new submissions from your signed-in LeetCode session are implemented and tested. The sync has been tested against a mocked LeetCode, not yet against leetcode.com itself (see [LeetCode sync](#leetcode-sync-phase-6)). The backend starts automatically with Docker Desktop. Automatic background syncing is not implemented. See [Planned features](#11-planned-features-not-implemented-yet).
 
 ---
 
@@ -15,7 +15,7 @@ When finished, LeetCode Tracker will:
 - Track solved questions, topics covered, difficulty levels and submission history.
 - Analyse your strengths and weaknesses across DSA topics.
 - Recommend LeetCode questions based on your performance and preferences.
-- Sync new submissions automatically, if that turns out to be technically feasible.
+- Sync new submissions when you press **Sync** (implemented). Automatic background sync may follow.
 
 It is built for **one user running it on their own machine**. The code is organised so that multi-user support could be added later without restructuring the project.
 
@@ -71,7 +71,7 @@ LeetTracker/                      <- project root (the "leetcode-tracker" folder
 │   │   └── service-worker.js     Performs backend requests; keeps per-tab dashboard state
 │   └── services/
 │       ├── backend-api.js        The only place that calls our FastAPI backend
-│       └── leetcode-collector.js The only place that knows LeetCode URLs/queries
+│       └── leetcode-collector.js Pointer only: LeetCode requests live in frontend/src/integrations/leetcode/
 │
 ├── frontend/                     React + TypeScript dashboard (Vite), built into the extension
 │   ├── index.html                Local preview page (`npm run dev`)
@@ -83,12 +83,11 @@ LeetTracker/                      <- project root (the "leetcode-tracker" folder
 │       ├── dev/                  Preview-page entry
 │       ├── App.tsx               Mascot + dashboard panel, per-tab open state
 │       ├── env.tsx               Host services (transport, storage, mascot URL) via context
-│       ├── components/           Mascot, Dashboard, Navigation, Recommendations, ui/
+│       ├── components/           Mascot, Dashboard, Navigation, Recommendations, Weaknesses, ui/
 │       ├── pages/                The five sections (Home, Weaknesses, Analytics, Revision, All Problems)
 │       ├── charts/               SVG/CSS donut and bar charts
-│       ├── hooks/                useApi, useStoredState, useBackendStatus, useLocalLists
+│       ├── hooks/                useApi, useAction, useRecommendations, useStoredState, ...
 │       ├── services/             api.ts (typed endpoints), transport.ts, storage.ts
-│       ├── mocks/                SAMPLE recommendation data (Phase 5 replaces it)
 │       ├── styles/               Design tokens, reset, stylesheet bundle for the Shadow DOM
 │       └── types/api.ts          TypeScript types matching backend responses
 │
@@ -155,7 +154,7 @@ The most important rule: **each layer talks only to the layer directly below it.
 | `popup/` | Shows status and buttons; sends messages to the background worker | Call the backend or LeetCode directly |
 | `dist/` | The dashboard content script, built from `frontend/`. Never edit it by hand | |
 | `background/` | Receives messages, performs backend requests via `services/`, stores per-tab dashboard state, later runs scheduled syncs (`chrome.alarms`) | Keep important state in global variables (MV3 workers are short-lived; use `chrome.storage`) |
-| `services/` | `backend-api.js` talks to FastAPI. `leetcode-collector.js` gets data from LeetCode | Mix the two. LeetCode logic and backend logic stay in separate files |
+| `services/` | `backend-api.js` talks to FastAPI (allow-listed paths only) | Talk to LeetCode. The LeetCode requests run in the page, in `frontend/src/integrations/leetcode/` |
 
 ### Frontend (`frontend/src/`)
 
@@ -166,8 +165,8 @@ The most important rule: **each layer talks only to the layer directly below it.
 | `pages/` | One component per dashboard section; assembles components and charts |
 | `charts/` | Lightweight SVG/CSS charts |
 | `hooks/` | Data-loading and state logic (e.g. `useApi()` calls `services/api.ts`) |
-| `services/` | The **only** place that talks to the backend (through the background worker in the extension) |
-| `mocks/` | Sample data for features whose backend arrives later. Always labelled in the UI |
+| `services/` | The **only** place that talks to the backend (through the background worker in the extension); `sync.ts` runs a sync |
+| `integrations/leetcode/` | The **only** place that talks to LeetCode: same-origin GraphQL requests with the signed-in session (sync) |
 | `types/` | TypeScript interfaces that mirror backend schemas |
 
 Data flows through the frontend as **page → hook → service → backend**.
@@ -199,7 +198,7 @@ flowchart LR
             CS[content script:<br/>React dashboard in Shadow DOM]
             BG[background service worker]
             PU[popup]
-            ES[services: leetcode-collector / backend-api]
+            ES[services: backend-api]
         end
     end
 
@@ -217,7 +216,7 @@ flowchart LR
     CS -- chrome message --> BG
     PU -- chrome message --> BG
     BG --> ES
-    ES -. LeetCode data (TBD) .-> LC
+    CS -- same-origin GraphQL, your session --> LC
     ES -- REST / JSON --> R
     R --> S
     S --> INT
@@ -231,55 +230,54 @@ Rules enforced by this design:
 1. The dashboard and popup reach the backend **only** through the background worker, via REST + JSON on `http://127.0.0.1:8000/api/...`.
 2. **Nothing except the backend touches PostgreSQL.** The database port is bound to `127.0.0.1` only.
 3. Routes call services, services call models, and models use SQLAlchemy.
-4. LeetCode details are isolated in two places: `extension/services/leetcode-collector.js` (browser side) and `backend/app/integrations/leetcode/` (server side).
+4. LeetCode details are isolated in two places: `frontend/src/integrations/leetcode/` (browser side, used by sync) and `backend/app/integrations/leetcode/` (server side, used by the initial import).
 5. Database models (`models/`) and API shapes (`schemas/`) are separate.
 6. Secrets and configuration come from environment variables (`.env`), never from source code.
 
 ---
 
-## 6. Expected data flow: LeetCode → database
+## 6. Data flow: LeetCode → database
 
-How the data is retrieved is **not decided yet**. It depends on an investigation into which LeetCode endpoints are usable and whether full submission history is available. The architecture supports both likely options:
+There are two ways in, and both write through `backend/app/services/sync_service.py`:
 
-**Option A: the extension collects the data (likely first choice).**
-The extension runs in your logged-in browser, so it can use your LeetCode session without the backend ever handling your LeetCode credentials.
+- **Initial import (Phase 2):** `python scripts/import_leetcode.py` loads the question catalogue and, using a Chrome session over CDP, your full history.
+- **Sync button (Phase 6):** the dashboard reads new submissions in your signed-in leetcode.com tab and sends them to the backend.
 
 ```mermaid
 sequenceDiagram
-    participant LC as leetcode.com
-    participant EXT as Extension (background + leetcode-collector)
-    participant API as FastAPI route (e.g. POST /api/sync/submissions)
-    participant SVC as services/sync_service
+    participant LC as leetcode.com/graphql
+    participant CS as Dashboard (content script)
+    participant BG as Background worker
+    participant API as POST /api/sync/leetcode
     participant DB as PostgreSQL
 
-    EXT->>LC: request data (method TBD)
-    LC-->>EXT: raw LeetCode data
-    EXT->>API: POST raw records as JSON
-    API->>SVC: validated schema objects
-    SVC->>SVC: normalise via integrations/leetcode, skip duplicates
-    SVC->>DB: insert/update via SQLAlchemy models
-    API-->>EXT: summary (e.g. 12 new submissions)
+    CS->>BG: GET /api/sync/status
+    BG-->>CS: newest stored submission (the cut-off)
+    CS->>LC: userStatus, then submissionList pages (same origin, your cookies)
+    LC-->>CS: submissions, newest first
+    CS->>BG: all retrieved records (only if retrieval was complete)
+    BG->>API: POST JSON
+    API->>DB: insert missing (ON CONFLICT DO NOTHING), recalculate user_progress, one transaction
+    API-->>CS: counts: retrieved, new, already stored, newly solved
 ```
 
-**Option B: the backend fetches the data itself.**
-A class implementing the `LeetCodeSource` interface (`integrations/leetcode/source.py`) would call LeetCode from Python. `sync_service` would then use it.
-
-Either way, **`services/sync_service.py` is the single place that writes LeetCode data into the database**, and converting LeetCode's format into ours happens inside `integrations/leetcode/`.
+Your LeetCode cookies are HttpOnly: no LeetTracker code reads, stores or forwards them, and the backend never contacts LeetCode for sync.
 
 ---
 
 ## 7. How the recommendation engine fits in
 
 ```
-Frontend --GET /api/recommendations--> routes/recommendations.py
+Dashboard --POST /api/recommendations/{topic|top|weakness}--> routes/recommendations.py
     -> services/recommendation_service.py
-         1. loads progress, topic stats and preferences (via models)
-         2. calls app/recommendation/ (pure logic, no DB, no HTTP)
-         3. saves the result to recommendation history
-    <- returns a list of schemas.Recommendation
+         1. PostgreSQL filters the candidates (never solved, never attempted, free,
+            allowed difficulty, wanted topics) and loads topic stats and preferences
+         2. calls app/recommendation/ (pure Python: assessment, allocation, selection)
+         3. saves the batch and its questions (recommendation history)
+    <- returns schemas.RecommendationBatch (questions, reasons, notes)
 ```
 
-Because `recommendation/` receives plain data and returns plain results, you can write unit tests for it, or swap strategies (rule-based first, smarter later), without touching the API, database or frontend.
+Because `recommendation/` receives plain data and returns plain results, it is unit-tested without a database, and the strategy can change without touching the API, database or frontend. See [Recommendation engine (Phase 5)](#recommendation-engine-phase-5) for the rules.
 
 ---
 
@@ -414,7 +412,7 @@ Remember to import every new model module in `app/models/__init__.py`, or Alembi
 
 ### REST API (Phase 3)
 
-Start the backend as shown above, then open **http://localhost:8000/docs** for Swagger UI, where every endpoint can be tried in the browser. The API is read-only.
+Start the backend as shown above, then open **http://localhost:8000/docs** for Swagger UI, where every endpoint can be tried in the browser. These Phase 3 endpoints are read-only; the Phase 5 endpoints are listed [below](#recommendation-engine-phase-5).
 
 | Endpoint | Returns | Parameters |
 |---|---|---|
@@ -524,8 +522,8 @@ The coloured dot on the mascot and the pill in the header show the connection: *
 
 | Section | Data |
 |---|---|
-| Home | Totals from `/api/progress/summary` and `/api/progress/difficulty`. **"Your next 5 questions" shows sample data** (`frontend/src/mocks/recommendations.ts`), clearly labelled, until the Phase 5 recommendation engine exists |
-| Weaknesses | Topic progress from `/api/progress/topics`. Topics you mark as weak are stored in the browser. Automatic weakness detection is a Phase 5 placeholder; nothing is inferred |
+| Home | Totals, then two recommendation options: **Choose your topics** (search, pick 1–2 topics, Generate → 5 questions) and **Top recommended questions** (5 questions chosen from your history, generated automatically the first time). Both show the reason for each question and keep showing your last batch until you ask for a new one |
+| Weaknesses | Your weak topics with High / Medium / Low priority, saved in PostgreSQL; **Generate 10 questions** for them; the Hard progression (locked / unlocked) with the previous batch's progress (e.g. 6/10 solved); neutral topic progress from `/api/progress/topics` |
 | Analytics | Solved vs attempted, submission outcomes (`/api/submissions?status=…`), difficulty table, most-practised topics |
 | Revision | Attempted-but-unsolved and solved questions from `/api/progress`; questions you bookmark, stored in the browser |
 | All Problems | `/api/questions` with title search, difficulty, status (solved / attempted, not solved / not attempted), topic and pagination |
@@ -533,16 +531,104 @@ The coloured dot on the mascot and the pill in the header show the connection: *
 **Where state is kept:**
 
 - Open/closed state, current section and All Problems filters: per tab, in `chrome.storage.session` (survive LeetCode page loads, forgotten when the tab closes).
-- Weak topics, saved revision questions and mascot position: `chrome.storage.local` in this Chrome profile. They are **not** in PostgreSQL yet; storing them there needs new tables and endpoints, planned for Phase 5.
+- Weak topics and their priorities: **PostgreSQL** (`/api/preferences/topics`). Topics marked as weak in Phase 4 (kept in the browser) are offered once as an import on the Weaknesses page.
+- Saved revision questions and mascot position: `chrome.storage.local` in this Chrome profile.
 
 **How it is built:**
 
 - The React dashboard (`frontend/src/`) is bundled by Vite into one classic script, `extension/dist/content.js`, that Chrome injects into `https://leetcode.com/*`.
 - It renders inside a **Shadow DOM** attached to `<html>`: LeetCode's CSS cannot reach it, its CSS cannot reach LeetCode, and LeetCode's own DOM is never modified. Styles use px (not rem) so LeetCode's font size has no effect, and key presses inside the dashboard do not trigger LeetCode shortcuts.
-- All backend requests go through the background service worker (`extension/background/service-worker.js` → `extension/services/backend-api.js`), which only allows `GET` requests to `/api/health`, `/api/questions`, `/api/submissions` and `/api/progress` on `http://127.0.0.1:8000`. No CORS change is needed for leetcode.com.
+- All backend requests go through the background service worker (`extension/background/service-worker.js` → `extension/services/backend-api.js`), which only allows `GET` to `/api/health`, `questions`, `submissions`, `progress`, `topics`, `preferences`, `recommendations` and `sync`, `POST` to `/api/recommendations/…` and `/api/sync/…`, and `PUT`/`DELETE` to `/api/preferences/…`, all on `http://127.0.0.1:8000`. No CORS change is needed for leetcode.com.
 - The mascot image is `extension/assets/mascot.png`, a cropped 256 px copy of the original, which is kept unchanged in `assets/mascot/mascot-original.png`.
 
 **Preview page:** `cd frontend; npm run dev` opens http://localhost:5173, which mounts the same dashboard over a stand-in page and calls the backend directly (allowed by `CORS_ORIGINS`). Useful for UI work; the real product is the extension.
+
+### Recommendation engine (Phase 5)
+
+Plain Python and SQL; no LLM or machine learning. Every rule's numbers live in `backend/app/recommendation/config.py`.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/topics?search=` | Topic catalogue with IDs and question counts (for the pickers) |
+| `GET /api/preferences/topics` | Saved weak topics with priority |
+| `PUT /api/preferences/topics` | Replace the whole list: `{"topics": [{"topic_id": 12, "priority": "high"}]}` |
+| `DELETE /api/preferences/topics/{topic_id}` | Remove one weak topic (the topic itself stays) |
+| `POST /api/recommendations/topic` | `{"topic_ids": [12, 46]}` (1 or 2) → 5 questions |
+| `POST /api/recommendations/top` | 5 questions chosen from your history |
+| `POST /api/recommendations/weakness` | 10 questions for the saved weak topics (409 if none saved) |
+| `GET /api/recommendations/weakness/progress` | Hard eligibility and the previous Weakness batch's progress |
+| `GET /api/recommendations/latest?mode=` | Last batch of a mode, or `null` |
+| `GET /api/recommendations/history?mode=&page=&limit=` | All batches, newest first, with solved counts |
+| `GET /api/recommendations/{batch_id}` | One batch with its questions |
+
+**Rules shared by all modes**
+
+- Never recommended: solved questions, attempted-but-unsolved questions, paid-only questions. These rules are never relaxed.
+- Easy and Medium only (Weakness mode can add Hard, see below). The difficulty mix aims for 2 Easy + 3 Medium (Weakness: 4 + 6) but follows what is available.
+- A question tagged with several requested topics appears once, and is preferred.
+- Questions from the last **3** batches of the same mode are skipped; never-recommended questions come first; older recommendations become eligible again. If too few remain, the window shrinks 3 → 2 → 1 → 0 and the batch says so (`repeat_relaxed`, `notes`).
+- Fewer questions than requested are returned, with an explanation, when the pool is too small.
+
+**Top recommended.** Each topic you have practised is assessed from `user_progress`:
+
+| Assessment | Rule (defaults) |
+|---|---|
+| Insufficient exposure | fewer than 3 attempted questions; never called weak |
+| Demonstrated difficulty | success rate below 70%, or 2+ unsolved questions with 3+ submissions per question |
+| Strong | 5+ attempted, success rate 85%+, fewer than 3 submissions per question |
+| Unclassified | enough attempts, mixed evidence |
+
+Topics are taken in this order, one question each: demonstrated difficulty (lowest success rate first), unclassified (most practice useful), strong topics not practised for 60+ days, and one low-exposure topic as an *exploration pick*. Strong topics practised recently are skipped. Each reason quotes the numbers behind it, for example *"You have a low success rate in Counting: 2 of 4 attempted questions solved."*
+
+**Weakness mode.** Your priorities decide the mix: slots are shared High 3 : Medium 2 : Low 1 (DP High + Graphs High + Trees Medium → 4 + 4 + 2), every topic gets at least one slot when possible, and slots a topic cannot fill go to the others. The automatic assessment only adds context to the reasons and breaks ties within the same priority.
+
+**Hard progression.** Hard becomes eligible when at least 60% (6 of 10) of the **previous Weakness batch** is solved, judged on current `user_progress`. Home batches and overall totals do not count. Eligible is not forced: the mix then aims for 3 Easy + 5 Medium + 2 Hard.
+
+**History.** Each batch is stored in `recommendation_batches` (mode, time, requested and returned counts, Hard eligibility, relaxation, notes), with its topics in `recommendation_batch_topics` and its questions in `recommendation_items` (position, reason, topic). Whether an item is solved is read live from `user_progress`.
+
+**Keeping it current.** Recommendations use `user_progress` as stored. A question solved on LeetCode since your last sync still counts as unsolved until you press **Sync**. A sync updates `user_progress`, and every rule above (exclusions, solved counts, Hard unlocking) follows on the next request. Stored batches are not rewritten; their items show as solved.
+
+### LeetCode sync (Phase 6)
+
+Press **Sync** in the dashboard header (on a leetcode.com tab where you are signed in). It is manual only; nothing syncs in the background.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/sync/status` | Stored totals and the newest stored submission (the cut-off for incremental sync) |
+| `POST /api/sync/leetcode` | Import submissions retrieved from LeetCode; returns the counts |
+
+Request (sent by the dashboard; the submission objects are LeetCode's `submissionList` nodes):
+
+```json
+{"mode": "incremental", "complete": true, "pages_fetched": 1,
+ "submissions": [{"id": "2216035946", "title": "Two Sum", "titleSlug": "two-sum", "status": 10,
+   "statusDisplay": "Accepted", "lang": "python3", "langName": "Python3",
+   "timestamp": "1797240000", "runtime": "1 ms", "memory": "17.9 MB", "url": "/submissions/detail/2216035946/"}]}
+```
+
+Response:
+
+```json
+{"status": "success", "mode": "incremental", "total_retrieved": 5, "new_submissions": 3,
+ "duplicates_skipped": 2, "unmapped_submissions": 0, "unmapped_slugs": [],
+ "newly_solved_questions": 1, "newly_solved": [{"id": 1, "frontend_id": "1", "title": "Two Sum", "title_slug": "two-sum", "difficulty": "Easy"}],
+ "total_submissions": 172, "solved_questions": 62, "message": "Imported 3 new submissions. 1 newly solved."}
+```
+
+**How it works**
+
+- **Authentication:** the request to `https://leetcode.com/graphql` is made from the leetcode.com page itself with `credentials: "include"`, exactly like LeetCode's own pages. LeetTracker never asks for, reads, stores or logs cookies or tokens, and no extension permission was added.
+- **Pagination:** `submissionList` returns at most 20 per page, newest first. *Incremental* (the button) reads until the page that reaches the newest stored submission. *Full re-check* (link in the result strip) reads the whole history. There is a 300 ms pause between pages and a cap of 100 pages (incremental) or 500 (full).
+- **All or nothing:** if anything goes wrong (not signed in, expired session, 403/429/5xx, network error, unexpected format, pagination not advancing, page cap reached), nothing is sent and the strip says why. The backend also refuses `"complete": false`.
+- **No duplicates:** submissions are matched by LeetCode's submission ID, which has a unique index. Inserts use `ON CONFLICT DO NOTHING`, existing rows are never modified or deleted, every attempt (including Wrong Answer, TLE...) is kept, and a PostgreSQL advisory lock serialises overlapping syncs. Running it twice imports nothing the second time.
+- **Progress:** after inserting, the existing `recalculate_user_progress` rebuilds `user_progress` in the same transaction. Any failure rolls everything back.
+- **Problems not in the local catalogue** (published after your last catalogue import) are stored with no question link and reported as a warning. Run `python scripts/import_leetcode.py --questions-only`, then the next sync or import links them.
+- **After a sync** every dashboard section reloads. No recommendation batch is generated, and old batches are not rewritten. The time of the last successful sync is kept in `chrome.storage.local`, so no schema change was needed.
+
+**Limitations**
+
+- Not yet run against leetcode.com itself: automated browsers are blocked there, so tests use a mocked GraphQL endpoint with the same shapes as the Phase 1 findings. If LeetCode refuses the request (for example by requiring a CSRF header), the strip shows *"LeetCode refused the request"* and nothing is imported.
+- Sync works only inside a leetcode.com tab, not in the `npm run dev` preview.
 
 ### Automatic backend start
 
@@ -559,7 +645,7 @@ The backend runs as a Docker container next to PostgreSQL. Both have `restart: u
 ```powershell
 cd frontend
 npm run typecheck                  # TypeScript
-npm test                           # Vitest: API client, error mapping, formatting
+npm test                           # Vitest: API client, transports, error mapping, recommendation/preference logic, LeetCode sync client
 cd ..
 node --test extension/services/backend-api.test.mjs   # background worker's allowed-path checks
 ```
@@ -582,12 +668,12 @@ Database tests create a temporary PostgreSQL schema and drop it afterwards. They
 - [x] **Investigation:** which LeetCode endpoints are usable, and whether full submission history is retrievable (Phase 1)
 - [x] Database schema and first migration (`questions`, `topics`, `question_topics`, `submissions`, `user_progress`) (Phase 2)
 - [x] Backend `LeetCodeGraphQLSource` + idempotent initial import CLI + `UserProgress` calculation (Phase 2)
-- [ ] Extension data collection & sync API endpoint (`POST /api/sync/submissions`)
+- [x] Manual LeetCode submission sync (`POST /api/sync/leetcode`, Sync button) (Phase 6; real-account check pending)
 - [x] Question catalogue, submission, progress, and topic statistics API endpoints (Phase 3)
 - [x] Chrome extension dashboard injected into leetcode.com, with SVG/CSS charts (Phase 4)
 - [x] Automatic backend start with Docker Desktop (Phase 4)
-- [ ] Topic preferences
-- [ ] Recommendation engine and recommendation history
+- [x] Topic preferences (Phase 5)
+- [x] Recommendation engine and recommendation history (Phase 5)
 - [ ] Automatic background sync (`chrome.alarms` in the extension)
 - [ ] (Future, optional) Authentication and multi-user support
 
@@ -599,10 +685,16 @@ erDiagram
     TOPIC ||--o{ QUESTION_TOPIC : tags
     QUESTION ||--o{ SUBMISSION : has
     QUESTION ||--o| USER_PROGRESS : tracks
+    TOPIC ||--o| USER_TOPIC_PREFERENCE : "marked weak"
+    RECOMMENDATION_BATCH ||--o{ RECOMMENDATION_BATCH_TOPIC : "generated for"
+    TOPIC ||--o{ RECOMMENDATION_BATCH_TOPIC : ""
+    RECOMMENDATION_BATCH ||--o{ RECOMMENDATION_ITEM : contains
+    QUESTION ||--o{ RECOMMENDATION_ITEM : recommended
 ```
 
 - **Implemented (Phase 2, single-user):** `questions`, `topics`, `question_topics`, `submissions`, and `user_progress`.
-- **Planned (later phases):** `user_topic_preferences`, `recommendation_history`, and optional multi-user support if needed.
+- **Implemented (Phase 5):** `user_topic_preferences`, `recommendation_batches`, `recommendation_batch_topics`, `recommendation_items`.
+- **Possible later:** multi-user support.
 
 ---
 
@@ -614,7 +706,7 @@ erDiagram
 | Define request/response JSON | `backend/app/schemas/<resource>.py` |
 | Add a database table | `backend/app/models/<entity>.py`, import it in `models/__init__.py`, then autogenerate a migration |
 | Write business logic | `backend/app/services/<area>_service.py` |
-| Change how LeetCode data is read | `backend/app/integrations/leetcode/` and/or `extension/services/leetcode-collector.js` |
+| Change how LeetCode data is read | `backend/app/integrations/leetcode/` (import) and/or `frontend/src/integrations/leetcode/` (sync) |
 | Change recommendation logic | `backend/app/recommendation/` |
 | Add a config value | `backend/app/core/config.py` and `.env.example` |
 | Call a new endpoint from the dashboard | `frontend/src/services/api.ts`, plus a type in `frontend/src/types/` |
